@@ -6,6 +6,7 @@ import {
   fetchPhoto,
   getPickerSession,
   listPickerPhotos,
+  PhotosError,
 } from "./google-photos";
 import type { PhotosConnection, PhotosStatus } from "./photos";
 import {
@@ -15,6 +16,8 @@ import {
 } from "./photos-store";
 
 const MEDIA_INTERVAL = 50 * 60_000;
+const MEDIA_RETRY_INTERVAL = 60_000;
+
 async function signedIn() {
   return Boolean((await readProvider()).tokens?.access_token);
 }
@@ -105,11 +108,20 @@ export function pollPhotos() {
       return publicStatus(ready, true);
     }
     if (Date.now() >= connection.nextMediaPollAt) {
-      connection.nextMediaPollAt = Date.now() + MEDIA_INTERVAL;
-      await writePhotosConnection(connection);
-      connection.photos = await listPickerPhotos(connection.sessionId);
-      connection.mediaExpiresAt = Date.now() + MEDIA_INTERVAL;
-      await writePhotosConnection(connection);
+      try {
+        connection.photos = await listPickerPhotos(connection.sessionId);
+        const refreshedAt = Date.now();
+        connection.nextPollAt = refreshedAt + MEDIA_INTERVAL;
+        connection.nextMediaPollAt = refreshedAt + MEDIA_INTERVAL;
+        connection.mediaExpiresAt = refreshedAt + MEDIA_INTERVAL;
+        await writePhotosConnection(connection);
+      } catch (error) {
+        const retryAt = Date.now() + MEDIA_RETRY_INTERVAL;
+        connection.nextPollAt = retryAt;
+        connection.nextMediaPollAt = retryAt;
+        await writePhotosConnection(connection);
+        throw error;
+      }
     }
     return publicStatus(connection, true);
   });
@@ -134,9 +146,9 @@ export function readPhoto(id: string) {
   return (async () => {
     const connection = await readPhotosConnection();
     if (connection.state !== "ready" || connection.mediaExpiresAt <= Date.now())
-      throw new Error("photo_unavailable");
+      throw new PhotosError("photo_unavailable", 404);
     const photo = connection.photos.find((p) => p.id === id);
-    if (!photo) throw new Error("photo_unavailable");
+    if (!photo) throw new PhotosError("photo_unavailable", 404);
     try {
       const response = await fetchPhoto(photo.baseUrl);
       const mime = response.headers.get("content-type")?.split(";")[0];
@@ -145,7 +157,7 @@ export function readPhoto(id: string) {
         !mime?.startsWith("image/") ||
         mime === "image/svg+xml"
       )
-        throw new Error("photo_unavailable");
+        throw new PhotosError("photo_unavailable", 502);
       return new Response(response.body, {
         headers: {
           "Content-Type": mime,
@@ -157,7 +169,7 @@ export function readPhoto(id: string) {
       });
     } catch (error) {
       if (error instanceof AuthError) throw error;
-      throw new Error("photo_unavailable");
+      throw new PhotosError("photo_unavailable", 502);
     }
   })();
 }
