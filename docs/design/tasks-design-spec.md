@@ -2,7 +2,7 @@
 
 **Status:** Approved; assigned-Task contract remains current
 **Date:** 2026-08-26 (D5/D6 amended, D19 revised ADR 0007, D20 added;
-supersedes `chores-design-spec.md`, 2026-08-23)
+supersedes the uncommitted 2026-08-23 Chores design draft)
 **Audience:** Implementing developer
 
 Domain terms (Task, Chore, Routine, Occurrence, Window, Rotation, Bounty,
