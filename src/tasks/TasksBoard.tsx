@@ -3,6 +3,7 @@
 import {
   type ComponentType,
   type CSSProperties,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -71,6 +72,8 @@ type MemberDayIntegration = {
 };
 
 const BOARD_PREVIEW_COUNT = 3;
+const CHECK_HOLD_MS = 650;
+const CHECK_FOLD_MS = 180;
 
 function bountyOfferingsByReward(
   offerings: readonly AvailableBounty[],
@@ -125,6 +128,11 @@ function GroupAvatar({ group }: { group: TaskGroup }) {
   );
 }
 
+type Checkoff = {
+  phase: "completing" | "leaving";
+  slots: ReadonlyMap<string, number>;
+};
+
 function GroupTasks({
   group,
   onOpen,
@@ -139,41 +147,112 @@ function GroupTasks({
   onOpen?: () => void;
 }) {
   const preview = onOpen !== undefined;
-  const remaining = group.rows.filter(
-    (row) => row.state !== "done" && row.state !== "skipped",
+  const [checkoff, setCheckoff] = useState<Checkoff | null>(null);
+  const slots = checkoff?.slots;
+  useEffect(() => {
+    if (!slots) return;
+    const fade = window.setTimeout(() => {
+      setCheckoff({ phase: "leaving", slots });
+    }, CHECK_HOLD_MS);
+    const clear = window.setTimeout(
+      () => setCheckoff(null),
+      CHECK_HOLD_MS + CHECK_FOLD_MS,
+    );
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(clear);
+    };
+  }, [slots]);
+
+  const bounties = group.bounties
+    .filter((row) => row.state.kind !== "released")
+    .map((row) => ({
+      key: `claim:${row.claim.id}`,
+      row,
+      kind: "bounty" as const,
+      finished: row.state.kind === "completed",
+    }));
+  const assigned = group.rows.map((row) => ({
+    key: `task:${row.task}:${row.window}`,
+    row,
+    kind: "assigned" as const,
+    finished: row.state === "done" || row.state === "skipped",
+  }));
+  const work = [...bounties, ...assigned];
+  const finished = [...assigned, ...bounties].filter(
+    (item) => item.finished && !slots?.has(item.key),
   );
-  const finished = group.rows.filter(
-    (row) => row.state === "done" || row.state === "skipped",
+  const remainingWork = work.filter(
+    (item) => !item.finished && !slots?.has(item.key),
   );
-  const unfinishedBounties = group.bounties.filter(isUnfinishedBountyClaim);
-  const completedBounties = group.bounties.filter(
-    (row) => row.state.kind === "completed",
-  );
-  const remainingWork = [
-    ...unfinishedBounties.map((row) => ({ kind: "bounty" as const, row })),
-    ...remaining.map((row) => ({ kind: "assigned" as const, row })),
-  ];
+  if (slots) {
+    for (const [key, index] of [...slots].sort((a, b) => a[1] - b[1])) {
+      const item = work.find((candidate) => candidate.key === key);
+      if (item) remainingWork.splice(index, 0, item);
+    }
+  }
   const visibleWork = preview
     ? remainingWork.slice(0, BOARD_PREVIEW_COUNT)
     : remainingWork;
-  const taskRow = (row: Occurrence) => (
-    <TaskRow
-      key={`${row.task}:${row.window}`}
-      label={row.title}
-      time={row.time}
-      status={statusFor(row)}
-      onComplete={row.assignee !== null ? () => onComplete(row) : undefined}
-      onSkip={
-        !preview && (row.state === "pending" || row.state === "claimed")
-          ? () => onSkip(row)
-          : undefined
+
+  function taskRow(item: (typeof work)[number], index: number) {
+    const { key } = item;
+    const pending =
+      item.kind === "bounty" && mutatingBountyClaims.has(item.row.claim.id);
+    const feedback =
+      checkoff?.slots.has(key) && (item.finished || pending)
+        ? { kind: checkoff.phase }
+        : null;
+    function complete() {
+      if (feedback || pending) return;
+      if (!item.finished) {
+        setCheckoff({
+          phase: "completing",
+          slots: new Map(slots).set(key, index),
+        });
       }
-      onEdit={!preview ? () => onEdit(row) : undefined}
-    />
-  );
+      if (item.kind === "assigned") onComplete(item.row);
+      else onCompleteBounty(item.row);
+    }
+    if (item.kind === "bounty") {
+      const { row } = item;
+      return (
+        <TaskRow
+          key={key}
+          label={row.claim.title}
+          stars={row.claim.stars}
+          status={feedback ?? { kind: item.finished ? "done" : "open" }}
+          mutationPending={pending}
+          onComplete={!item.finished || feedback ? complete : undefined}
+          onRelease={
+            !preview && (!item.finished || feedback)
+              ? () => onReleaseBounty(row)
+              : undefined
+          }
+        />
+      );
+    }
+    const { row } = item;
+    return (
+      <TaskRow
+        key={key}
+        label={row.title}
+        time={row.time}
+        status={feedback ?? statusFor(row)}
+        onComplete={row.assignee !== null ? complete : undefined}
+        onSkip={
+          !preview &&
+          (feedback || row.state === "pending" || row.state === "claimed")
+            ? () => onSkip(row)
+            : undefined
+        }
+        onEdit={!preview ? () => onEdit(row) : undefined}
+      />
+    );
+  }
   return (
     <div className={styles.groupTasks}>
-      {remaining.length === 0 && unfinishedBounties.length === 0 ? (
+      {remainingWork.length === 0 ? (
         <div className={styles.empty}>
           <Icon name="check" size={32} />
           <p>
@@ -185,21 +264,7 @@ function GroupTasks({
           </p>
         </div>
       ) : (
-        visibleWork.map((work) =>
-          work.kind === "assigned" ? (
-            taskRow(work.row)
-          ) : (
-            <TaskRow
-              key={work.row.claim.id}
-              label={work.row.claim.title}
-              stars={work.row.claim.stars}
-              status={{ kind: "open" }}
-              mutationPending={mutatingBountyClaims.has(work.row.claim.id)}
-              onComplete={() => onCompleteBounty(work.row)}
-              onRelease={!preview ? () => onReleaseBounty(work.row) : undefined}
-            />
-          ),
-        )
+        visibleWork.map(taskRow)
       )}
       <div className={styles.taskFooter}>
         {preview && remainingWork.length > visibleWork.length ? (
@@ -209,21 +274,13 @@ function GroupTasks({
             <Icon name="chevron-right" size={20} />
           </button>
         ) : null}
-        {finished.length + completedBounties.length > 0 ? (
+        {finished.length > 0 ? (
           <details className={styles.finished}>
             <summary>
-              {finished.length + completedBounties.length} completed or skipped
+              {finished.length} completed or skipped
               <Icon name="chevron-right" size={20} />
             </summary>
             {finished.map(taskRow)}
-            {completedBounties.map((row) => (
-              <TaskRow
-                key={row.claim.id}
-                label={row.claim.title}
-                stars={row.claim.stars}
-                status={{ kind: "done" }}
-              />
-            ))}
           </details>
         ) : null}
       </div>

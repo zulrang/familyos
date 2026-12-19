@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { PublicSettings } from "@/settings/types";
 import { TaskCelebration } from "./TaskCelebration";
@@ -40,6 +41,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+async function checkAndSettle(name: string) {
+  vi.useFakeTimers();
+  try {
+    const box = screen.getByRole("checkbox", { name });
+    await act(async () => {
+      fireEvent.click(box);
+    });
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+    act(() => vi.advanceTimersByTime(830));
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 const settings: PublicSettings = {
   familyName: "Test",
@@ -671,7 +687,7 @@ describe("TasksScreen", () => {
       screen.getByRole("button", { name: "View tasks for Ellie" }),
     );
     expect(await screen.findByText("Sweep steps")).toBeVisible();
-    await user.click(screen.getByRole("checkbox", { name: "Sweep steps" }));
+    await checkAndSettle("Sweep steps");
     expect(
       screen.queryByRole("checkbox", { name: "Sweep steps" }),
     ).not.toBeInTheDocument();
@@ -940,9 +956,7 @@ describe("TasksScreen", () => {
     await user.click(
       await screen.findByRole("button", { name: "View tasks for Dad" }),
     );
-    await user.click(
-      screen.getByRole("checkbox", { name: "Already finished" }),
-    );
+    await checkAndSettle("Already finished");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not complete Bounty.",
@@ -1023,7 +1037,7 @@ describe("TasksScreen", () => {
     expect(
       screen.getByRole("button", { name: "Release Wash car again" }),
     ).toBeEnabled();
-    await user.click(screen.getByRole("checkbox", { name: "Wash car again" }));
+    await checkAndSettle("Wash car again");
     const mutation = fetchMock.mock.calls.find(
       ([input, init]) =>
         urlOf(input).endsWith("/api/tasks") && init?.method === "PATCH",
@@ -1394,7 +1408,7 @@ describe("TasksScreen", () => {
         .map((el) => el.getAttribute("aria-label")),
     ).toEqual(["Brush teeth", "Walk dog"]);
 
-    await user.click(screen.getByRole("checkbox", { name: "Brush teeth" }));
+    await checkAndSettle("Brush teeth");
     await waitFor(() => {
       expect(
         screen.getByRole("checkbox", { name: "Brush teeth" }),
@@ -1413,7 +1427,6 @@ describe("TasksScreen", () => {
   });
 
   test("completing a later task lands it after already-done morning rows", async () => {
-    const user = userEvent.setup();
     const store = emptyView();
     store.occurrences = [
       {
@@ -1466,7 +1479,7 @@ describe("TasksScreen", () => {
         .map((el) => el.getAttribute("aria-label")),
     ).toEqual(["Dinner", "Walk dog", "Brush teeth"]);
 
-    await user.click(screen.getByRole("checkbox", { name: "Dinner" }));
+    await checkAndSettle("Dinner");
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: "Dinner" })).toBeChecked();
     });
@@ -1667,6 +1680,11 @@ describe("TasksScreen", () => {
       task: "skip-none",
       reason: null,
     });
+
+    await user.click(screen.getByText("1 completed or skipped"));
+    await user.click(screen.getByRole("checkbox", { name: "Walk dog" }));
+    expect(screen.getByRole("checkbox", { name: "Walk dog" })).toBeChecked();
+    expect(screen.getByText("1 completed or skipped")).toBeVisible();
   });
 
   test("skipping with a preset reason shows that reason", async () => {
@@ -1908,6 +1926,94 @@ describe("Family Board navigation", () => {
     return store;
   }
 
+  test("a repeat tap during the hold completes only the chosen preview row", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 2 }),
+        fc.integer({ min: 0, max: 649 }),
+        async (index, delay) => {
+          const fetchMock = installFetch(boardView());
+          render(<TasksScreen />);
+          const original = await screen.findAllByRole("checkbox");
+          vi.useFakeTimers();
+          try {
+            await act(async () => {
+              fireEvent.click(original[index]);
+            });
+            expect(screen.getByText("1/4 done")).toBeVisible();
+            act(() => vi.advanceTimersByTime(delay));
+            const target = screen.getAllByRole("checkbox")[index];
+            expect(target).toBeChecked();
+            expect(target).toBeDisabled();
+            fireEvent.click(target);
+            expect(screen.queryByText("Pack lunch")).toBeNull();
+            expect(
+              fetchMock.mock.calls.filter(
+                ([, init]) => init?.method === "POST",
+              ),
+            ).toHaveLength(1);
+            act(() => vi.advanceTimersByTime(830 - delay));
+            expect(screen.getByText("Pack lunch")).toBeVisible();
+          } finally {
+            cleanup();
+            vi.useRealTimers();
+          }
+        },
+      ),
+      {
+        seed: 650,
+        numRuns: 12,
+        examples: [
+          [0, 0],
+          [2, 649],
+        ],
+      },
+    );
+  });
+
+  test("a second check keeps both rows in place until the last tap settles", async () => {
+    installFetch(boardView());
+    render(<TasksScreen />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "View tasks for Dad" }),
+    );
+    vi.useFakeTimers();
+    const checks = () =>
+      screen
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("aria-label"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Dishes" }));
+    });
+    act(() => vi.advanceTimersByTime(600));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Water plants" }));
+    });
+    expect(checks()).toEqual([
+      "Dishes",
+      "Laundry",
+      "Water plants",
+      "Pack lunch",
+    ]);
+    act(() => vi.advanceTimersByTime(530));
+    expect(checks()).toEqual([
+      "Dishes",
+      "Laundry",
+      "Water plants",
+      "Pack lunch",
+    ]);
+    expect(
+      screen.getByRole("checkbox", { name: "Water plants" }),
+    ).toBeDisabled();
+    act(() => vi.advanceTimersByTime(300));
+    expect(checks()).toEqual([
+      "Laundry",
+      "Pack lunch",
+      "Dishes",
+      "Water plants",
+    ]);
+  });
+
   test("only the member header opens personal focus; the board previews three tasks", async () => {
     const user = userEvent.setup();
     const fetchMock = installFetch(boardView());
@@ -1917,7 +2023,7 @@ describe("Family Board navigation", () => {
     expect(screen.queryByText("Pack lunch")).not.toBeInTheDocument();
     await user.click(screen.getByText("Dishes"));
     expect(screen.getByRole("heading", { name: "Family Board" })).toBeVisible();
-    await user.click(screen.getByRole("checkbox", { name: "Dishes" }));
+    await checkAndSettle("Dishes");
     expect(await screen.findByText("Pack lunch")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Family Board" })).toBeVisible();
     await user.click(
@@ -2056,7 +2162,7 @@ describe("Family Board navigation", () => {
     await user.click(
       await screen.findByRole("button", { name: "View tasks for Dad" }),
     );
-    await user.click(screen.getByRole("checkbox", { name: "Pack lunch" }));
+    await checkAndSettle("Pack lunch");
     expect(await screen.findByText("3 remaining")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dad’s tasks" })).toBeVisible();
     await user.click(screen.getByText("1 completed or skipped"));
