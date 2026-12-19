@@ -457,7 +457,11 @@ Components: `TasksBoard`, `TaskRow`, the standard FAB.
   Unclaimed Household rows offer Claim first. Completed and skipped rows are
   tucked into an expandable section after remaining work, retaining readable
   contrast. Completed circles fill with a check and titles get a strike-through;
-  no undo event exists, so their circles are disabled.
+  no undo event exists, so their circles are disabled. A tap submits immediately.
+  Checked Tasks and Bounty Claims sparkle in place until 650 ms after the
+  member’s last check, then fold away over 180 ms. This keeps another circle
+  from moving under a second tap. Reduced motion keeps the pause without
+  the sparkles or fold.
 - **Skip.** Available alongside each remaining task in personal focus. Offers
   preset reasons — Away, Sick, Not needed — plus optional free text. Nothing
   is required; a skip may carry no reason. Skipped tasks remain in the progress

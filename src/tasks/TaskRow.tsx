@@ -14,6 +14,7 @@ export function formatTaskTime(time: LocalTime): string {
 
 export type TaskRowStatus =
   | { kind: "open" }
+  | { kind: "completing" | "leaving" }
   | { kind: "done" }
   | { kind: "skipped"; reason: string | null };
 
@@ -42,7 +43,8 @@ export function TaskRow({
   onSkip?: () => void;
   onEdit?: () => void;
 }) {
-  const done = status.kind === "done";
+  const completing = status.kind === "completing" || status.kind === "leaving";
+  const done = status.kind === "done" || completing;
   return (
     <div className={styles.taskRow} data-state={status.kind}>
       {onComplete ? (
@@ -63,6 +65,7 @@ export function TaskRow({
             type="button"
             className={styles.taskTitleButton}
             aria-label={`Edit ${label}`}
+            disabled={completing}
             onClick={onEdit}
           >
             {label}
@@ -107,7 +110,7 @@ export function TaskRow({
           type="button"
           aria-label={`Release ${label}`}
           onClick={onRelease}
-          disabled={mutationPending}
+          disabled={mutationPending || completing}
           className={styles.skip}
         >
           Release
@@ -117,11 +120,26 @@ export function TaskRow({
         <button
           type="button"
           aria-label={`Skip ${label}`}
+          disabled={completing}
           onClick={onSkip}
           className={styles.skip}
         >
           Skip
         </button>
+      ) : null}
+      {completing ? (
+        <span className={styles.sparkles}>
+          {[1, 2, 3, 4, 5].map((id) => (
+            <svg
+              key={id}
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            >
+              <path d="M12 0C14 9 15 10 24 12C15 14 14 15 12 24C10 15 9 14 0 12C9 10 10 9 12 0" />
+            </svg>
+          ))}
+        </span>
       ) : null}
     </div>
   );
