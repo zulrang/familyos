@@ -23,7 +23,6 @@ Component tests need `// @vitest-environment jsdom` (Vitest default env is `node
 - The `nextjs-agent-rules` block in `AGENTS.md` (`next dev` rewrites it)
 - `.cursor/skills/familyos-design/` (copy into `src/`; never import from here)
 - `pnpm-lock.yaml` (change only via `pnpm`; never hand-edit)
-- `docs/code-design-principles.md` (shared principles — follow them; do not edit unless explicitly told to)
 - Importing `kiosk/` into the Next app
 
 ## Non-Obvious Rules
@@ -37,12 +36,10 @@ Component tests need `// @vitest-environment jsdom` (Vitest default env is `node
 - Intentional on the wall: the Tasks `Add task` FAB (assigned Task create/edit) and the Settings `Update` button (restarts the server). Bounty creation stays admin-only.
 - Reimplement UI in `src/` from the design skill; the kit uses `window.DS` / CDN icons and will not run as Next modules.
 - Kiosk typing is the Chromium extension in `kiosk/osk/`, not a React overlay and not Onboard.
-- When changing, authoring, or reviewing code, follow `docs/code-design-principles.md`.
 
 ## Key Documents
 - Domain terms: `CONTEXT.md`
 - Architecture and traps: `docs/SSD.md`
-- Code design: `docs/code-design-principles.md`
 - v1 scope: `docs/requirements.md`
 - Design contracts: `.cursor/skills/familyos-design/readme.md`
 - Wall Pi / OSK: `docs/kiosk.md` · machine-local: `docs/kiosk.local.md` (gitignored)

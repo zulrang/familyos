@@ -75,5 +75,4 @@ The intended wall stack is a Raspberry Pi 5 running [FullPageOS](https://github.
 - [docs/requirements.md](docs/requirements.md) — v1 scope
 - [docs/design/tasks-design-spec.md](docs/design/tasks-design-spec.md) — assigned Tasks and legacy compatibility
 - [docs/design/bounties-design-spec.md](docs/design/bounties-design-spec.md) — Bounty lifecycle and cutover contract
-- [docs/code-design-principles.md](docs/code-design-principles.md) — coding standards for humans and agents
 - [docs/adr/](docs/adr/) — architecture decision records
