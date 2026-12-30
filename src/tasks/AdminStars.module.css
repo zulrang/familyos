@@ -96,3 +96,16 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+.history {
+  padding: 0;
+  min-width: 0;
+}
+.history li {
+  display: grid;
+  gap: 6px;
+}
+.delta {
+  font-size: 16px;
+  color: #285d4d;
+  font-variant-numeric: tabular-nums;
+}

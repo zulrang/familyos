@@ -90,6 +90,10 @@ function serveData() {
       if (url.endsWith("/rewards")) reward.name = command.draft.name;
       return Response.json({ ok: true });
     }
+    if (url.endsWith("/stars"))
+      return Response.json({ members: [member], balances: [] });
+    if (url.includes("/stars?"))
+      return Response.json({ entries: [], timeZone: "UTC" });
     if (url.endsWith("/members"))
       return Response.json({ members: [member], version: 1 });
     if (url.endsWith("/rewards")) return Response.json({ rewards: [reward] });
@@ -205,7 +209,7 @@ test("star adjustments open in a drawer above the balances and discard unsaved i
     screen.getByRole("heading", { name: "Manage stars" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: "Ellie’s Star Adjustments" }),
+    screen.getByRole("heading", { name: "Ellie’s audit log" }),
   ).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Number of stars"), {
     target: { value: "5" },

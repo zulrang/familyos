@@ -74,7 +74,7 @@ export default function AdminHome() {
           </span>
           <div>
             <h2>Stars</h2>
-            <p>Review balances and record a correction.</p>
+            <p>Review member audit logs and adjust balances.</p>
           </div>
         </Link>
         <Link

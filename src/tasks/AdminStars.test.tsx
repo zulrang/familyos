@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { StarAdjustmentForm } from "./AdminStars";
+import { AdminStars, StarAdjustmentForm } from "./AdminStars";
 
 const member = {
   id: "ellie",
@@ -72,4 +72,66 @@ test("a lost response retries exactly the same adjustment and locks the payload"
     delta: 1,
     reason: "Helping",
   });
+});
+
+test("filters the full log and clears activity when selecting another member", async () => {
+  const retired = { id: "old", name: "Sam", status: "retired" };
+  const entry = {
+    at: "2026-12-04T03:21:12Z",
+    delta: 2,
+    title: "Dishes",
+    kind: "task",
+    scheduled: "2026-12-04",
+    correction: null,
+  };
+  const entries = [
+    ...Array.from({ length: 25 }, (_, id) => ({ ...entry, id: String(id) })),
+    {
+      ...entry,
+      id: "purchase",
+      kind: "reward",
+      delta: -4,
+      title: "Movie",
+      scheduled: null,
+    },
+  ];
+  let offline = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/stars"))
+      return Response.json({ members: [member, retired], balances: [] });
+    if (url.endsWith("member=old") && offline) {
+      offline = false;
+      throw new Error("offline");
+    }
+    return Response.json({
+      entries: url.endsWith("member=ellie") ? entries : [],
+      timeZone: "America/New_York",
+    });
+  });
+  render(<AdminStars />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show older activity" }),
+  );
+  expect(screen.getByText("Movie")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Activity type"), {
+    target: { value: "Reward purchases" },
+  });
+  expect(screen.queryByText("Dishes")).toBeNull();
+  expect(screen.getByText("-4 stars")).toBeVisible();
+  expect(screen.getByText(/10:21:12 PM/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Household date"), {
+    target: { value: "2026-12-04" },
+  });
+  expect(screen.queryByText("Movie")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Household date"), {
+    target: { value: "2026-12-03" },
+  });
+  expect(screen.getByText("Movie")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Sam/ }));
+  expect(screen.queryByText("Movie")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByText("No matching activity for Sam."),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Activity type")).toHaveValue("All activity");
 });

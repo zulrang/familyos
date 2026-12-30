@@ -11,8 +11,9 @@ import {
 import { Avatar } from "@/shared/ui/Avatar";
 import { Icon } from "@/shared/ui/Icon";
 import starsStyles from "./AdminStars.module.css";
-import { readTaskAdminData } from "./admin-client";
 import type { TaskAdminCommand } from "./admin-types";
+import { StarAuditLog } from "./StarAuditLog";
+import type { StarBalance } from "./types";
 
 export function StarAdjustmentForm({
   member,
@@ -194,8 +195,14 @@ export function StarAdjustmentForm({
     </form>
   );
 }
+function readStars() {
+  return adminRequest<{ members: HouseholdMember[]; balances: StarBalance[] }>(
+    "stars",
+  );
+}
+
 export function AdminStars() {
-  const { state, reload } = useAdminData(readTaskAdminData);
+  const { state, reload } = useAdminData(readStars);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [editor, setEditor] = useState<"closed" | "adjusting">("closed");
@@ -214,7 +221,7 @@ export function AdminStars() {
       <div className={styles.intro}>
         <h1>Manage stars</h1>
         <p className={styles.muted}>
-          Grant or spend stars with a recorded reason.
+          Choose a member to review their audit log or adjust their balance.
         </p>
       </div>
       {notice && <output className={styles.success}>{notice}</output>}
@@ -258,9 +265,8 @@ export function AdminStars() {
                     <span>
                       <strong>{person.name}</strong>
                       <span className={starsStyles.smallBalance}>
-                        {state.data.tasks.balances.find(
-                          (b) => b.member === person.id,
-                        )?.balance ?? 0}
+                        {state.data.balances.find((b) => b.member === person.id)
+                          ?.balance ?? 0}
                         <Icon name="star" size={18} />
                       </span>
                       {person.status === "retired" && <small>Retired</small>}
@@ -270,6 +276,14 @@ export function AdminStars() {
               })}
             </div>
           </section>
+          <button
+            type="button"
+            className={styles.quiet}
+            disabled={saving}
+            onClick={refresh}
+          >
+            Refresh balances and activity
+          </button>
           {member && (
             <>
               <section className={styles.card}>
@@ -279,9 +293,8 @@ export function AdminStars() {
                     <p className={styles.muted}>Star Balance</p>
                   </div>
                   <span className={starsStyles.balance}>
-                    {state.data.tasks.balances.find(
-                      (b) => b.member === member.id,
-                    )?.balance ?? 0}
+                    {state.data.balances.find((b) => b.member === member.id)
+                      ?.balance ?? 0}
                     <Icon name="star" size={32} />
                   </span>
                 </div>
@@ -289,35 +302,11 @@ export function AdminStars() {
                   Adjust balance
                 </button>
               </section>
-              <section className={styles.card}>
-                <h2>{member.name}’s Star Adjustments</h2>
-                <ul className={starsStyles.history}>
-                  {state.data.tasks.adjustments
-                    .filter((a) => a.member === member.id)
-                    .slice()
-                    .reverse()
-                    .map((a) => (
-                      <li key={a.id}>
-                        <div className={styles.row}>
-                          <strong>
-                            {a.delta > 0 ? "+" : ""}
-                            {a.delta} stars
-                          </strong>
-                          <span className={styles.muted}>
-                            {new Date(a.at).toLocaleString()}
-                          </span>
-                        </div>
-                        <p>{a.reason ?? "No reason recorded"}</p>
-                      </li>
-                    ))}
-                </ul>
-                {!state.data.tasks.adjustments.some(
-                  (a) => a.member === member.id,
-                ) && <p className={styles.muted}>No Star Adjustments yet.</p>}
-                <p className={styles.muted}>
-                  Task completion corrections appear under Tasks → Completions.
-                </p>
-              </section>
+              <StarAuditLog
+                key={member.id}
+                member={member}
+                members={state.data.members}
+              />
               {editor === "adjusting" && (
                 <AdminEditorScreen
                   title="Adjust stars"
@@ -329,9 +318,8 @@ export function AdminStars() {
                     <div className={styles.row}>
                       <h2>{member.name}</h2>
                       <span className={starsStyles.balance}>
-                        {state.data.tasks.balances.find(
-                          (b) => b.member === member.id,
-                        )?.balance ?? 0}
+                        {state.data.balances.find((b) => b.member === member.id)
+                          ?.balance ?? 0}
                         <Icon name="star" size={32} />
                       </span>
                     </div>
@@ -340,9 +328,8 @@ export function AdminStars() {
                       member={member}
                       onBusyChange={setSaving}
                       balance={
-                        state.data.tasks.balances.find(
-                          (b) => b.member === member.id,
-                        )?.balance ?? 0
+                        state.data.balances.find((b) => b.member === member.id)
+                          ?.balance ?? 0
                       }
                       onSaved={() => {
                         setNotice("Star adjustment recorded.");
@@ -355,14 +342,6 @@ export function AdminStars() {
               )}
             </>
           )}
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={saving}
-            onClick={refresh}
-          >
-            Refresh balances
-          </button>
         </>
       )}
     </div>

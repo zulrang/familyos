@@ -90,8 +90,21 @@ task versions do not rewrite the rotation of their replacement.
 or Spend with a reason. The balance cannot become negative or exceed the safe
 integer limit. Retries with the same adjustment/correction ID do not apply twice.
 If a completion's stars have already been spent, reversing it requires enough
-balance first; no partial correction is saved. Adjustment history and completion
-history remain separate.
+balance first; no partial correction is saved. Under **Stars → choose a member → audit log**, filter by
+activity type and household date. The log shows the newest 25 matches first.
+**Show older activity** reveals the next 25. Refresh balances and activity to
+see changes made while the page was open.
+
+The log combines task and bounty completions, corrections (including both
+sides of transfers), manual adjustments and reward purchases. A purchase appears
+once, using its original name and cost. Task names reflect the stored definition,
+which may have been renamed. Credits use the amount recorded at completion.
+Older completions without a stored amount say “No credit recorded.” Balances
+come from the stored balance, not a sum of historical entries.
+
+Times are recorded event times in the household time zone. The member identifies
+the affected account. A shared display cannot establish who tapped it. To correct
+a completion, use **Tasks → Completions**.
 
 **Rewards:** create household choices, edit their names, descriptions, icons and
 positive star costs, or retire them. Retirement clears selected goals and keeps
