@@ -1,8 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as saveMember } from "@/app/admin/api/members/route";
+import { GET as stars } from "@/app/admin/api/stars/route";
 import { handleAdminMembers } from "@/members/admin-http";
 import { readHousehold, writeHousehold } from "@/settings/settings";
 import { handleAdminSession } from "@/shared/admin-auth";
@@ -23,6 +25,7 @@ import {
   createLegacyBountyV2Fixture,
   LEGACY_BOUNTY_V2_EXPECTED,
 } from "./legacy-bounty-v2-fixture.test-support";
+import type { StarAudit } from "./star-audit";
 import {
   applyEvent,
   closeTasksDatabase,
@@ -188,6 +191,66 @@ describe("parent administration", () => {
       completion: completed.result.completion,
     };
   }
+
+  async function audit(member: string): Promise<StarAudit> {
+    const response = await stars(request(`stars?member=${member}`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    return response.json();
+  }
+
+  test("audit requires parent access and a known member", async () => {
+    expect((await stars(request("stars?member=unknown"))).status).toBe(404);
+    cookie = "familyos_display=display";
+    expect((await stars(request("stars?member=a"))).status).toBe(401);
+  });
+
+  test("each member’s signed history tracks their balance across corrections", async () => {
+    await completedBounty();
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 100 }),
+        fc.array(fc.constantFrom("a", "b", null), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        async (amount, changes) => {
+          const task = await create({ stars: amount });
+          complete(task);
+          let previous: string | null = null;
+          let owner: string | null = "a";
+          for (const by of changes) {
+            if (by === owner) continue;
+            const id = crypto.randomUUID();
+            correctAdminCompletion({
+              id,
+              task: task.id,
+              window: today,
+              by,
+              reason: "Checked",
+              at: nowInstant(),
+              previous,
+            });
+            previous = id;
+            owner = by;
+          }
+          for (const member of ["a", "b"]) {
+            const { entries } = await audit(member);
+            expect(entries.reduce((sum, e) => sum + e.delta, 0)).toBe(
+              balance(member),
+            );
+            expect(entries.filter((e) => e.kind === "bounty")).toHaveLength(
+              member === "a" ? 1 : 0,
+            );
+            expect(entries.map((e) => Date.parse(e.at))).toEqual(
+              entries.map((e) => Date.parse(e.at)).sort((a, b) => b - a),
+            );
+          }
+        },
+      ),
+      { seed: 42, numRuns: 12 },
+    );
+  });
 
   test("paired-display credentials cannot bypass the PIN on reads or writes", async () => {
     cookie = "familyos_display=not-an-admin-session";
@@ -1332,6 +1395,20 @@ describe("parent administration", () => {
     } as const;
     const reassigned = await tasks(reassignCommand);
     expect(reassigned.status).toBe(200);
+    expect((await audit("a")).entries).toMatchObject([
+      {
+        kind: "bounty",
+        title: "Wash car",
+        delta: -4,
+        correction: "sent",
+        otherMember: "b",
+        reason: "Bailey did the work",
+      },
+      { kind: "bounty", title: "Wash car", delta: 4, correction: null },
+    ]);
+    expect((await audit("b")).entries).toMatchObject([
+      { delta: 4, correction: "received", otherMember: "a" },
+    ]);
     const reassignment = (await reassigned.json()).receipt;
     expect(balance("a")).toBe(0);
     expect(balance("b")).toBe(4);
@@ -1724,6 +1801,16 @@ describe("parent administration", () => {
       configVersion: 2,
     });
     const migrated = await snapshot();
+    for (const member of ["dad", "kid", "former"]) {
+      const { entries } = await audit(member);
+      expect(entries.reduce((sum, e) => sum + e.delta, 0)).toBe(
+        balance(member),
+      );
+      expect(entries.some((e) => e.kind === "task")).toBe(false);
+    }
+    expect((await audit("kid")).entries.some((e) => e.missingCredit)).toBe(
+      true,
+    );
     expect(migrated.legacyBountyArchiveEvents).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { GET as stars } from "@/app/admin/api/stars/route";
 import { handlePair } from "@/displays/pairing-http";
 import { writeHousehold } from "@/settings/settings";
 import { handleAdminSession } from "@/shared/admin-auth";
@@ -76,6 +77,47 @@ describe("Rewards authorization and commands", () => {
   afterEach(async () => {
     vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
+  });
+  test("the audit distinguishes a purchase from an identical manual spend, even after a retry", async () => {
+    const id = crypto.randomUUID();
+    const draft = { name: "Movie", description: "", cost: 2, icon: "image" };
+    await handleRewards(
+      request(true, { kind: "create", id, draft }),
+      tasksDatabase,
+      true,
+    );
+    for (const delta of [5, -2]) {
+      tasksDatabase()
+        .prepare("INSERT INTO star_adjustments VALUES (?,?,?,?,?)")
+        .run(
+          crypto.randomUUID(),
+          "a",
+          delta,
+          "Movie",
+          new Date().toISOString(),
+        );
+    }
+    const purchase = {
+      kind: "spend",
+      id: crypto.randomUUID(),
+      member: "a",
+      reward: id,
+      revision: 1,
+    };
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await handleRewards(request(false, purchase), tasksDatabase)).status,
+      ).toBe(200);
+    const response = await stars(
+      new Request(`${origin}/admin/api/stars?member=a`, {
+        headers: { cookie: adminCookie },
+      }),
+    );
+    expect((await response.json()).entries).toMatchObject([
+      { kind: "reward", title: "Movie", delta: -2 },
+      { kind: "adjustment", title: "Movie", delta: -2 },
+      { kind: "adjustment", title: "Movie", delta: 5 },
+    ]);
   });
   test("anonymous, cross-origin, and wrong credentials cannot mutate", async () => {
     expect(

@@ -237,5 +237,13 @@ export function rewardsStore(db: DatabaseSync) {
       return spend;
     });
   }
-  return { snapshot, administer, apply };
+  function spendIds(member: string) {
+    return new Set(
+      db
+        .prepare("SELECT id FROM reward_spends WHERE member = ?")
+        .all(member)
+        .map((row) => String(row.id)),
+    );
+  }
+  return { snapshot, administer, apply, spendIds };
 }
