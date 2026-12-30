@@ -228,3 +228,12 @@ export function updateHousehold(
 ): Promise<HouseholdUpdateResult> {
   return withFileQueue(householdFile(), () => updateHouseholdUnlocked(...args));
 }
+
+/** Keep the roster stable through a synchronous operation. Read request bodies before entering the queue. */
+export function withCurrentHousehold<T>(
+  operation: (household: HouseholdConfig) => T,
+): Promise<T> {
+  return withFileQueue(householdFile(), async () =>
+    operation(await readHousehold()),
+  );
+}

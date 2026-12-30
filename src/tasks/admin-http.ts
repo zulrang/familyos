@@ -1,5 +1,8 @@
 import { memberById } from "@/members/members";
-import { readHousehold } from "@/settings/settings";
+import {
+  type HouseholdConfig,
+  withCurrentHousehold,
+} from "@/settings/settings";
 import { adminJson, requireAdmin } from "@/shared/admin-auth";
 import { msToZonedDate } from "@/shared/time";
 import {
@@ -11,7 +14,7 @@ import {
   retireAdminTask,
   TaskAdminError,
 } from "./admin-store";
-import { parseTaskAdminCommand } from "./admin-types";
+import { parseTaskAdminCommand, type TaskAdminCommand } from "./admin-types";
 import {
   BountyCorrectionStoreError,
   correctBountyCompletion,
@@ -42,20 +45,35 @@ import {
 import { nowInstant, parseLocalDate } from "./types";
 
 export async function reconcileHouseholdTasks() {
-  const household = await readHousehold();
-  const today = parseLocalDate(msToZonedDate(Date.now(), household.timeZone));
-  if (!today) throw new Error("Invalid household date");
-  reconcileRetiredMembers(household.members, today);
+  return withCurrentHousehold((household) => {
+    const today = parseLocalDate(msToZonedDate(Date.now(), household.timeZone));
+    if (!today) throw new Error("Invalid household date");
+    reconcileRetiredMembers(household.members, today);
+  });
 }
 
 export async function handleAdminTasks(request: Request): Promise<Response> {
   const denied = requireAdmin(request);
   if (denied) return denied;
-  const household = await readHousehold();
+  const command =
+    request.method === "GET"
+      ? ("read" as const)
+      : parseTaskAdminCommand(await request.json().catch(() => null));
+  if (!command)
+    return adminJson({ error: "Check the task fields and try again." }, 400);
+  return withCurrentHousehold((household) =>
+    applyAdminTasks(household, command),
+  );
+}
+
+function applyAdminTasks(
+  household: HouseholdConfig,
+  command: TaskAdminCommand | "read",
+): Response {
   const today = parseLocalDate(msToZonedDate(Date.now(), household.timeZone));
   if (!today) return adminJson({ error: "Invalid household date." }, 500);
   reconcileRetiredMembers(household.members, today);
-  if (request.method === "GET") {
+  if (command === "read") {
     const store = loadStore();
     const db = tasksDatabase();
     return adminJson({
@@ -72,9 +90,6 @@ export async function handleAdminTasks(request: Request): Promise<Response> {
       today,
     });
   }
-  const command = parseTaskAdminCommand(await request.json().catch(() => null));
-  if (!command)
-    return adminJson({ error: "Check the task fields and try again." }, 400);
   const assignedDraft =
     command.kind === "create" || command.kind === "edit" ? command.draft : null;
   if (assignedDraft) {

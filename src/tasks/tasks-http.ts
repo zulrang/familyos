@@ -3,7 +3,7 @@ import {
   type HouseholdMember,
   memberById,
 } from "@/members/members";
-import { readHousehold } from "@/settings/settings";
+import { readHousehold, withCurrentHousehold } from "@/settings/settings";
 import { isUnauthorized, requireTrustedDisplay } from "@/shared/display-auth";
 import { msToZonedDate } from "@/shared/time";
 import { reconcileRetiredMembers } from "./admin-store";
@@ -246,34 +246,35 @@ export async function handleBountyCommand(
   if (isUnauthorized(display)) return display;
   const command = parseBountyCommand(await readJson(request));
   if (!command) return jsonError("invalid body", 400);
-  const household = await readHousehold();
-  const today = parseLocalDate(
-    msToZonedDate(now.getTime(), household.timeZone),
-  );
-  if (!today) return jsonError("invalid household date", 500);
-  reconcileRetiredMembers(household.members, today);
-  try {
-    if (command.kind === "claim-bounty") {
-      const receipt = claimBounty({
-        db: tasksDatabase(),
-        command,
-        today,
-        members: household.members,
-      });
+  return withCurrentHousehold((household) => {
+    const today = parseLocalDate(
+      msToZonedDate(now.getTime(), household.timeZone),
+    );
+    if (!today) return jsonError("invalid household date", 500);
+    reconcileRetiredMembers(household.members, today);
+    try {
+      if (command.kind === "claim-bounty") {
+        const receipt = claimBounty({
+          db: tasksDatabase(),
+          command,
+          today,
+          members: household.members,
+        });
+        return Response.json({ receipt });
+      }
+      const receipt =
+        command.kind === "complete-bounty"
+          ? completeBounty({ db: tasksDatabase(), command })
+          : releaseBounty({ db: tasksDatabase(), command });
       return Response.json({ receipt });
+    } catch (error) {
+      if (error instanceof InactiveBountyMemberError) {
+        return jsonError(error.message, 400);
+      }
+      if (error instanceof BountyStoreError) {
+        return jsonError(error.message, 409);
+      }
+      throw error;
     }
-    const receipt =
-      command.kind === "complete-bounty"
-        ? completeBounty({ db: tasksDatabase(), command })
-        : releaseBounty({ db: tasksDatabase(), command });
-    return Response.json({ receipt });
-  } catch (error) {
-    if (error instanceof InactiveBountyMemberError) {
-      return jsonError(error.message, 400);
-    }
-    if (error instanceof BountyStoreError) {
-      return jsonError(error.message, 409);
-    }
-    throw error;
-  }
+  });
 }

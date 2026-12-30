@@ -1569,6 +1569,38 @@ describe("parent administration", () => {
     if ("result" in reclaimed && reclaimed.result.kind === "claimed")
       expect(reclaimed.result.claim.id).not.toBe(original.claim.id);
   });
+  test("Undo releases the offering when retirement finishes during the request body read", async () => {
+    const { claim, completion, definition } = await completedBounty();
+    const undo = request("tasks", {
+      kind: "undo-bounty-completion",
+      requestId: crypto.randomUUID(),
+      claim: claim.id,
+      revision: loadBountyClaims(tasksDatabase())[0].revision,
+      completion: completion.id,
+      predecessor: null,
+      reason: "Wrong completion",
+    });
+    const readBody = undo.json.bind(undo);
+    undo.json = async () => {
+      const retirement = await saveMember(
+        request("members", { kind: "retire", id: "a", expectedVersion: 1 }),
+      );
+      expect(retirement.status).toBe(200);
+      return readBody();
+    };
+
+    const response = await handleAdminTasks(undo);
+    expect(response.status).toBe(200);
+    // Check storage before any subsequent GET can reconcile the claim.
+    expect(loadBountyClaims(tasksDatabase())[0].state.kind).toBe("released");
+    expect(balance("a")).toBe(0);
+    expect(
+      loadAvailableBounties(tasksDatabase(), today).map(
+        (row) => row.offering.definition,
+      ),
+    ).toContain(definition.id);
+  });
+
   test("Undo releases a retired claimant but keeps active claimants on retired definitions", async () => {
     const retiredClaimant = await completedBounty({ member: "a" });
     const first = loadBountyClaims(tasksDatabase()).find(
