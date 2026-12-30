@@ -5,6 +5,7 @@ import { registerRewardTools } from "@/rewards/mcp";
 import { readHousehold } from "@/settings/settings";
 import { handleMcp } from "@/shared/mcp/http";
 import { readAnnotations, toolResult } from "@/shared/mcp/tools";
+import { registerVerificationTool } from "@/shared/mcp/verification-server";
 import { registerTaskTools } from "@/tasks/mcp";
 import { tasksDatabase } from "@/tasks/store";
 
@@ -38,6 +39,7 @@ function createServer() {
       }),
   );
   registerTaskTools(server);
+  registerVerificationTool(server);
   registerRewardTools(server, tasksDatabase);
   return server;
 }

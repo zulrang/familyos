@@ -51,6 +51,7 @@ return 401, and requests carrying an Origin header return 403.
 | `complete_task` | Completes the exact `task`/`window` from the read, crediting the specified active `member` once. |
 | `list_rewards` | Active catalog IDs, costs and revisions, goals and balances. |
 | `spend_reward` | Confirms spending against a Reward revision. Requires a UUID `requestId`, active `member`, `reward` and `revision`. |
+| `verify_agent_output` | Checks a draft against supplied evidence and request intent; releases only confident passing messages. See [verification](jev-verification.md). |
 
 Read members and current state first. For edits, preserve every field the user did
 not ask to change and use the returned definition afterward. A draft includes

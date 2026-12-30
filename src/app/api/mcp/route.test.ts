@@ -105,6 +105,7 @@ describe("MCP transport and authorization", () => {
       "list_rewards",
       "list_tasks",
       "spend_reward",
+      "verify_agent_output",
     ]);
     expect((await call("list_members")).data).toEqual({
       familyName: "Family",
@@ -147,6 +148,24 @@ describe("MCP transport and authorization", () => {
     expect((await POST(request(body))).status).toBe(503);
     vi.stubEnv("FAMILYOS_MCP_TOKEN", "short");
     expect((await POST(request(body))).status).toBe(503);
+    expect(loadDefinitions()).toEqual([]);
+  });
+  test("verification routes unavailable judgments to a parent and validates drafts", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const input = {
+      request: "What happened?",
+      candidate: "Stars were spent.",
+      evidence: ["Spend recorded."],
+      purpose: "message",
+    };
+    expect((await call("verify_agent_output", input)).data).toMatchObject({
+      status: "needs_review",
+      reason: "unavailable",
+      output: null,
+    });
+    expect(
+      (await call("verify_agent_output", { ...input, candidate: "" })).error,
+    ).toBe(true);
     expect(loadDefinitions()).toEqual([]);
   });
   test("unsupported methods, malformed and oversized requests are handled", async () => {
